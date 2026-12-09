@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;margin:0;background:#f5f4f0;color:#222}
+  header{background:#2f4f3a;color:#fff;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0}
+  main{max-width:980px;margin:0 auto;padding:12px}
+  .card{background:#fff;border-radius:8px;padding:12px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+  .card h2{font-size:15px;margin:0 0 8px}
+  label{display:block;font-size:12px;color:#555;margin:6px 0 2px}
+  input,select,textarea{width:100%;box-sizing:border-box;font-size:16px;padding:8px;border:1px solid #bbb;border-radius:6px;background:#fff}
+  textarea{min-height:110px}
+  button{font-size:16px;padding:10px 14px;border:0;border-radius:6px;background:#2f4f3a;color:#fff;cursor:pointer}
+  button.sec{background:#e4e1d8;color:#222}
+  button:disabled{opacity:.5}
+  .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+  .slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+  .slot{border:2px dashed #bbb;border-radius:8px;padding:8px;text-align:center}
+  .slot.done{border-style:solid;border-color:#2f4f3a}
+  .slot img{max-width:100%;max-height:160px;display:block;margin:6px auto}
+  .slot .btns{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+  .msg{padding:8px 10px;border-radius:6px;margin:8px 0;font-size:14px}
+  .err{background:#fbe3e3;color:#8a1c1c}.ok{background:#e3f3e6;color:#1d5b2a}.info{background:#eef1f7}
+  .flag{background:#fff6d6 !important;border-color:#e0b100 !important}
+  .checks label{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:14px;color:#222}
+  .checks input{width:auto}
+  #camModal{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;flex-direction:column;align-items:center;justify-content:center;z-index:9}
+  #camModal video{max-width:96vw;max-height:70vh;background:#000}
+  #camModal .bar{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;justify-content:center}
+  .hidden{display:none}
+  small{color:#666}
+</style>
+</head>
+<body>
+<header>
+  <h1>Book Grocer kiosk (laptop)</h1>
+  <div id="who"></div>
+</header>
+<main>
+  <div id="pinCard" class="card hidden">
+    <h2>Kiosk PIN</h2>
+    <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+    <p><button onclick="savePin()">Start</button></p>
+    <div id="pinMsg"></div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="card">
+      <div class="row">
+        <div><label>Staff</label><select id="staff" onchange="localStorage.kioskStaff=this.value"></select></div>
+        <div><label>Label (scan, or type the 13 digits)</label>
+          <input id="label" inputmode="numeric" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();doCheckLabel()}" oninput="if(this.value.replace(/\D/g,'').length===13)doCheckLabel()" onchange="doCheckLabel()"></div>
+      </div>
+      <p class="btns"><button class="sec" onclick="pick('labelFile')">Scan label with camera</button>
+        <input id="labelFile" class="hidden" type="file" accept="image/*" capture="environment" onchange="decodeLabel(this)"></p>
+      <div id="labelMsg"></div>
+      <div><small id="today"></small></div>
+    </div>
+
+    <div class="card">
+      <h2>Photos</h2>
+      <div class="slots" id="slots"></div>
+      <p><button id="readBtn" onclick="readBook()" disabled>Read book</button> <small>Needs a label, the front cover and the title page.</small></p>
+      <div id="readMsg"></div>
+      <div id="cropNote"></div>
+    </div>
+
+    <div class="card" id="formCard">
+      <h2>Details <small id="srcNote"></small></h2>
+      <div class="row">
+        <div><label>Title</label><input id="title"></div>
+        <div><label>Author</label><input id="author"></div>
+        <div><label>Publisher</label><input id="publisher"></div>
+        <div><label>Year</label><input id="year" inputmode="numeric"></div>
+        <div><label>Edition</label><input id="edition"></div>
+        <div><label>Binding</label><select id="binding"></select></div>
+        <div><label>Pages</label><input id="pages" inputmode="numeric"></div>
+        <div><label>Fiction / Non-Fiction</label><select id="fiction"><option></option><option>Fiction</option><option>Non-Fiction</option></select></div>
+      </div>
+      <label>Subjects (comma separated)</label><input id="subjects" list="subjectList"><datalist id="subjectList"></datalist>
+      <label>About the book (shown under the facts; edit freely, leave empty if unsure)</label><textarea id="about"></textarea>
+      <div id="flagMsg"></div>
+      <h2 style="margin-top:12px">Condition and price</h2>
+      <div class="row">
+        <div><label>Condition</label><select id="condition"></select></div>
+        <div><label>Jacket</label><select id="jacket"></select></div>
+        <div><label>Page condition</label><select id="pageCondition"></select></div>
+        <div><label>Price ($)</label><input id="price" inputmode="decimal"></div>
+      </div>
+      <label>Markings</label><div class="checks" id="markings"></div>
+      <label>Condition remarks</label><input id="remarks">
+      <p><button id="saveBtn" onclick="save()">Save book</button> <button class="sec" onclick="resetAll()">Clear</button></p>
+      <div id="saveMsg"></div>
+    </div>
+  </div>
+</main>
+
+<div id="camModal">
+  <video id="video" autoplay playsinline muted></video>
+  <div class="bar">
+    <select id="camSelect" onchange="startCam(true)" style="width:auto"></select>
+    <button onclick="snap()">Take photo</button>
+    <button class="sec" onclick="closeCam()">Cancel</button>
+  </div>
+  <div id="camMsg" style="color:#fff;margin-top:8px"></div>
+</div>
+
+<script>
+window.API_URL='https://script.google.com/macros/s/AKfycbwhMx8i9ETTgKO49YAqCG5tA8MwqDZFSw7a-LnnmSinYiNEjv168T2H2DzYqRbmCI56/exec';
+var CFG=null, PIN=localStorage.kioskPin||'', photos={}, hiFront=null, frontCrop=null, photoIds=[], ai=null, labelOk=null, camSlot=null, stream=null;
+var SLOTS=[{k:'front',n:'Front cover',req:true},{k:'title',n:'Title / copyright page',req:true},{k:'back',n:'Back cover',req:false},{k:'contents',n:'Contents page',req:false}];
+
+function $(id){return document.getElementById(id)}
+function msg(id,text,cls){$(id).innerHTML=text?'<div class="msg '+(cls||'info')+'">'+text+'</div>':''}
+/* Inside Apps Script: google.script.run. As a laptop file: POST to the web app's JSON API (API_URL set in kiosk-laptop.html). */
+function run(fn,args,ok,fail){
+  if(window.google&&google.script&&google.script.run){var r=google.script.run.withSuccessHandler(ok).withFailureHandler(function(e){fail(e.message||String(e))});r[fn].apply(r,args);return}
+  fetch(window.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:fn,args:args})})
+    .then(function(r){return r.json()}).then(function(j){if(j.ok)ok(j.result);else fail(j.error)})
+    .catch(function(e){fail('Connection problem: '+(e.message||e))});
+}
+function pick(id){$(id).value='';$(id).click()}
+
+function init(){
+  if(!PIN){$('pinCard').classList.remove('hidden');return}
+  run('getConfig',[PIN],function(c){
+    CFG=c;$('pinCard').classList.add('hidden');$('app').classList.remove('hidden');
+    $('staff').innerHTML=c.staff.map(function(s){return '<option>'+s+'</option>'}).join('');
+    if(localStorage.kioskStaff)$('staff').value=localStorage.kioskStaff;
+    fill('binding',[''].concat(c.options.binding));fill('condition',c.options.condition);fill('jacket',c.options.jacket);fill('pageCondition',c.options.pages);
+    $('condition').value='Good';$('pageCondition').value='Good';
+    $('markings').innerHTML=c.options.markings.map(function(m){return '<label><input type="checkbox" value="'+m+'">'+m+'</label>'}).join('');
+    $('subjectList').innerHTML=c.subjects.map(function(s){return '<option value="'+s+'">'}).join('');
+    if(c.missing.length)msg('labelMsg','Setup not finished: '+c.missing.join(', ')+' missing in script settings.','err');
+    $('today').textContent=c.todayCount+' books saved today';
+    drawSlots();$('label').focus();
+  },function(e){localStorage.removeItem('kioskPin');PIN='';$('pinCard').classList.remove('hidden');msg('pinMsg',e,'err')});
+}
+function savePin(){PIN=$('pin').value.trim();localStorage.kioskPin=PIN;init()}
+function fill(id,list){$(id).innerHTML=list.map(function(o){return '<option>'+o+'</option>'}).join('')}
+
+// ---- label ----
+var lastLabel='';
+function doCheckLabel(){
+  var v=$('label').value.replace(/\D/g,'');
+  if(v&&v===lastLabel)return;lastLabel=v;labelOk=null;updateRead();
+  if(!v)return;
+  msg('labelMsg','Checking label...');
+  run('checkLabel',[PIN,v],function(r){
+    if(r.ok){labelOk=r.label;$('label').value=r.label;msg('labelMsg','Label '+r.label+' is free.','ok')}else msg('labelMsg',r.msg,'err');
+    updateRead();
+  },function(e){lastLabel='';msg('labelMsg',e,'err')});
+}
+function decodeLabel(inp){
+  var f=inp.files[0];if(!f)return;msg('labelMsg','Reading barcode...');
+  var done=function(t){t=String(t).replace(/\D/g,'');$('label').value=t;doCheckLabel()};
+  var fail=function(){msg('labelMsg','Could not read the barcode. Hold the phone 10-15 cm away so the barcode fills most of the photo width, in good light, or type the number.','err')};
+  var img=new Image();
+  img.onload=function(){
+    var tryZx=function(){setTimeout(function(){var t=zxMulti(img);if(t)done(t);else fail()},20)};
+    if('BarcodeDetector' in window){new BarcodeDetector().detect(img).then(function(c){if(c.length)done(c[0].rawValue);else tryZx()}).catch(tryZx)}
+    else tryZx();
+  };
+  img.onerror=fail;img.src=URL.createObjectURL(f);inp.value='';
+}
+/* Try ZXing at several sizes and on the centre of the photo: phone photos are large and the label is often small in frame. */
+function zxMulti(img){
+  if(!window.ZXing)return null;
+  var Z=window.ZXing,hints=new Map();hints.set(Z.DecodeHintType.TRY_HARDER,true);
+  hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.CODE_128,Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.CODE_39,Z.BarcodeFormat.ITF,Z.BarcodeFormat.UPC_A]);
+  var W=img.naturalWidth,H=img.naturalHeight,L=Math.max(W,H);
+  var tries=[];
+  [4000,2400,1600,1100,800].forEach(function(m){if(m<=L*1.01||m===800)tries.push({sx:0,sy:0,sw:W,sh:H,m:Math.min(m,L)})});
+  tries.push({sx:W*0.2,sy:H*0.2,sw:W*0.6,sh:H*0.6,m:Math.min(2400,L*0.6)});
+  tries.push({sx:0,sy:H*0.3,sw:W,sh:H*0.4,m:Math.min(2400,L)});
+  for(var i=0;i<tries.length;i++){
+    var t=tries[i],s=t.m/Math.max(t.sw,t.sh),w=Math.max(1,Math.round(t.sw*s)),h=Math.max(1,Math.round(t.sh*s));
+    try{
+      var c=document.createElement('canvas');c.width=w;c.height=h;var g=c.getContext('2d');g.drawImage(img,t.sx,t.sy,t.sw,t.sh,0,0,w,h);
+      var d=g.getImageData(0,0,w,h).data,lum=new Uint8ClampedArray(w*h);
+      for(var j=0,k=0;j<lum.length;j++,k+=4)lum[j]=(d[k]*299+d[k+1]*587+d[k+2]*114)/1000;
+      var r=new Z.MultiFormatReader();r.setHints(hints);
+      return r.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum,w,h))),hints).getText();
+    }catch(e){}
+  }
+  return null;
+}
+
+// ---- photos ----
+function drawSlots(){
+  $('slots').innerHTML=SLOTS.map(function(s){
+    var p=photos[s.k];
+    return '<div class="slot'+(p?' done':'')+'"><b>'+s.n+'</b>'+(s.req?'':' <small>(optional)</small>')+
+      (p?'<img src="'+p+'">':'')+
+      '<div class="btns"><button class="sec" onclick="openCam(\''+s.k+'\')">Live camera</button>'+
+      '<button class="sec" onclick="pick(\'f_'+s.k+'\')">Phone / file</button>'+
+      (p?'<button class="sec" onclick="delete photos[\''+s.k+'\'];drawSlots();updateRead()">Remove</button>':'')+'</div>'+
+      '<input id="f_'+s.k+'" class="hidden" type="file" accept="image/*" capture="environment" onchange="fromFile(this,\''+s.k+'\')"></div>';
+  }).join('');
+}
+function shrink(src,cb,mx){var img=new Image();img.onload=function(){var m=mx||1200,w=img.naturalWidth,h=img.naturalHeight,s=Math.min(1,m/Math.max(w,h));
+  var c=document.createElement('canvas');c.width=Math.round(w*s);c.height=Math.round(h*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',mx?0.9:0.85))};img.src=src}
+/* Front cover is also kept at up to 3000px for the Shopify image; Claude reads the 1200px copy. */
+function keepHi(k,src){if(k==='front'){hiFront=null;shrink(src,function(d){hiFront=d},3000)}}
+function fromFile(inp,k){var f=inp.files[0];if(!f)return;keepHi(k,URL.createObjectURL(f));shrink(URL.createObjectURL(f),function(d){photos[k]=d;drawSlots();updateRead()})}
+function openCam(k){camSlot=k;$('camModal').style.display='flex';msg('camMsg','');
+  navigator.mediaDevices.enumerateDevices().then(function(ds){
+    var cams=ds.filter(function(d){return d.kind==='videoinput'});
+    $('camSelect').innerHTML=cams.map(function(c,i){return '<option value="'+c.deviceId+'">'+(c.label||('Camera '+(i+1)))+'</option>'}).join('');
+    var ip=cams.filter(function(c){return /ipevo/i.test(c.label)})[0];
+    if(localStorage.kioskCam)$('camSelect').value=localStorage.kioskCam;else if(ip)$('camSelect').value=ip.deviceId;
+    startCam();
+  }).catch(function(e){$('camMsg').textContent='Live camera not available here ('+e.message+'). Use Phone / file instead.'});
+}
+/* manual = staff picked a camera from the list: remember it. Otherwise prefer an IPEVO once camera names are visible. */
+function startCam(manual){
+  if(stream)stream.getTracks().forEach(function(t){t.stop()});
+  var id=$('camSelect').value;if(manual)localStorage.kioskCam=id||'';
+  var c=id?{deviceId:{exact:id},width:{ideal:4096},height:{ideal:3072}}:{facingMode:'environment',width:{ideal:4096}};
+  navigator.mediaDevices.getUserMedia({video:c,audio:false}).then(function(s){stream=s;$('video').srcObject=s;
+    if(!$('camSelect').options.length||!$('camSelect').options[0].text||/^Camera/.test($('camSelect').options[0].text))navigator.mediaDevices.enumerateDevices().then(function(ds){
+      var cams=ds.filter(function(d){return d.kind==='videoinput'});$('camSelect').innerHTML=cams.map(function(c){return '<option value="'+c.deviceId+'">'+c.label+'</option>'}).join('');$('camSelect').value=s.getVideoTracks()[0].getSettings().deviceId||'';
+      var ip=cams.filter(function(c){return /ipevo/i.test(c.label)})[0];
+      if(!localStorage.kioskCam&&ip&&$('camSelect').value!==ip.deviceId){$('camSelect').value=ip.deviceId;startCam()}});
+  }).catch(function(e){$('camMsg').textContent='Live camera blocked ('+e.name+'). Use Phone / file instead, and tell Claude this message.'});
+}
+function snap(){var v=$('video');if(!v.videoWidth)return;var c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+  keepHi(camSlot,c.toDataURL('image/jpeg',0.95));shrink(c.toDataURL('image/jpeg',0.92),function(d){photos[camSlot]=d;closeCam();drawSlots();updateRead()})}
+function closeCam(){if(stream)stream.getTracks().forEach(function(t){t.stop()});stream=null;$('camModal').style.display='none'}
+
+function updateRead(){$('readBtn').disabled=!(labelOk&&photos.front&&photos.title)}
+
+// ---- read + save ----
+function readBook(){
+  if(!labelOk)return;$('readBtn').disabled=true;msg('readMsg','Reading the book (about 10-20 seconds)...');
+  var imgs=SLOTS.filter(function(s){return photos[s.k]}).map(function(s){return {kind:s.k,dataUrl:photos[s.k]}});
+  run('analyse',[PIN,labelOk,imgs],function(r){
+    ai=r;photoIds=r.photos.map(function(p){return p.id});
+    makeCrop(r.coverBox);
+    if(r.fields&&r.fields.jacket)$('jacket').value=r.fields.jacket;
+    ['condition','jacket','pageCondition'].forEach(function(k){$(k).classList.toggle('flag',!!r.collectible)});
+    if(r.error){msg('readMsg',r.error+'<br>Photos are saved. Fill the details in by hand and Save.','err');$('readBtn').disabled=false;return}
+    ['title','author','publisher','year','edition','binding','pages','fiction','subjects'].forEach(function(k){$(k).value=r.fields[k]||'';$(k).classList.remove('flag')});
+    r.flags.forEach(function(f){if($(f))$(f).classList.add('flag')});
+    $('about').value=r.about;$('srcNote').textContent='(description source: '+r.source+')';
+    var notes=[];if(r.flags.length)notes.push('Check highlighted fields: '+r.flags.join(', '));if(r.notes)notes.push(r.notes);
+    if(r.collectible)notes.unshift('<b>Possible collectable ('+r.collectibleReason+'): describe condition precisely and check the price.</b>');
+    msg('flagMsg',notes.join('<br>'),notes.length?'err':'');
+    msg('readMsg','Done. Check the details, set condition and price, then Save.','ok');$('readBtn').disabled=false;$('price').focus();
+  },function(e){msg('readMsg',e+'<br>You can still fill the details in by hand and Save.','err');$('readBtn').disabled=false});
+}
+/* Crop the high-res front to Claude's cover box (2% margin) for Shopify. No box = whole photo. */
+function makeCrop(box){
+  frontCrop=null;if(!hiFront){$('cropNote').innerHTML='';return}
+  var img=new Image();img.onload=function(){
+    var W=img.naturalWidth,H=img.naturalHeight,b=box||{x0:0,y0:0,x1:1,y1:1};
+    var ok=b.x1-b.x0>0.2&&b.y1-b.y0>0.2;if(!ok)b={x0:0,y0:0,x1:1,y1:1};
+    var mx=0.02*(b.x1-b.x0),my=0.02*(b.y1-b.y0);
+    var x0=Math.max(0,(b.x0-mx)*W),y0=Math.max(0,(b.y0-my)*H),x1=Math.min(W,(b.x1+mx)*W),y1=Math.min(H,(b.y1+my)*H);
+    var c=document.createElement('canvas');c.width=Math.round(x1-x0);c.height=Math.round(y1-y0);
+    c.getContext('2d').drawImage(img,x0,y0,x1-x0,y1-y0,0,0,c.width,c.height);frontCrop=c.toDataURL('image/jpeg',0.9);
+    $('cropNote').innerHTML='<b>Shopify image</b> ('+c.width+' x '+c.height+'px'+(Math.max(c.width,c.height)<1500?', below 1500px: take the front photo closer':'')+')<br><img src="'+frontCrop+'" style="max-height:180px;border:1px solid #ccc">';
+  };img.src=hiFront;
+}
+function save(){
+  if(!labelOk){msg('saveMsg','Scan a free label first.','err');return}
+  if(!photoIds.length){msg('saveMsg','Press Read book first (photos are saved during that step).','err');return}
+  var marks=[].slice.call(document.querySelectorAll('#markings input:checked')).map(function(x){return x.value});
+  var rec={label:labelOk,staff:$('staff').value,title:$('title').value.trim(),author:$('author').value.trim(),publisher:$('publisher').value.trim(),
+    year:$('year').value.trim(),edition:$('edition').value.trim(),binding:$('binding').value,pages:$('pages').value.trim(),fiction:$('fiction').value,
+    subjects:$('subjects').value,about:$('about').value.trim(),condition:$('condition').value,jacket:$('jacket').value,pageCondition:$('pageCondition').value,
+    markings:marks,remarks:$('remarks').value.trim(),price:$('price').value.replace(/[^0-9.]/g,''),photoIds:photoIds,frontCrop:frontCrop,
+    source:ai?ai.source:'manual',flags:ai?ai.flags:[]};
+  $('saveBtn').disabled=true;msg('saveMsg','Saving...');
+  run('saveBook',[PIN,rec],function(r){$('today').textContent=r.todayCount+' books saved today';resetAll();msg('labelMsg','Saved '+rec.label+'. Next book.','ok');$('saveBtn').disabled=false},
+    function(e){msg('saveMsg',e,'err');$('saveBtn').disabled=false});
+}
+function resetAll(){photos={};hiFront=null;frontCrop=null;$('cropNote').innerHTML='';photoIds=[];ai=null;labelOk=null;lastLabel='';
+  ['label','title','author','publisher','year','edition','pages','subjects','about','remarks','price'].forEach(function(k){$(k).value='';$(k).classList.remove('flag')});
+  ['condition','jacket','pageCondition'].forEach(function(k){$(k).classList.remove('flag')});
+  $('binding').value='';$('fiction').value='';$('condition').value='Good';$('pageCondition').value='Good';$('jacket').selectedIndex=0;
+  [].slice.call(document.querySelectorAll('#markings input')).forEach(function(x){x.checked=false});
+  ['readMsg','flagMsg','saveMsg','labelMsg'].forEach(function(i){msg(i,'')});$('srcNote').textContent='';drawSlots();updateRead();$('label').focus()}
+init();
+</script>
+</body>
+</html>
