@@ -32,6 +32,13 @@
   #camModal .bar{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;justify-content:center}
   .hidden{display:none}
   small{color:#666}
+  #modeBar{display:flex;gap:8px;margin-bottom:10px}
+  #modeBar.hidden{display:none}
+  #modeBar button{flex:1;background:#e4e1d8;color:#222;font-weight:600}
+  #modeBar button.on{background:#2f4f3a;color:#fff}
+  body.new header,body.new #modeBar button.on{background:#1f4e8c}
+  body.new .sh{display:none}
+  body:not(.new) .nb{display:none}
 </style>
 </head>
 <body>
@@ -49,12 +56,13 @@
 
   <div id="app" class="hidden">
     <div class="card">
+      <div id="modeBar" class="hidden"><button id="mSh" class="on" onclick="setMode('')">Secondhand</button><button id="mNew" onclick="setMode('new')">New book</button></div>
       <div class="row">
         <div><label>Staff</label><select id="staff" onchange="localStorage.kioskStaff=this.value"></select></div>
-        <div><label>Label (scan, or type the 13 digits)</label>
+        <div><label id="labelName">Label (scan, or type the 13 digits)</label>
           <input id="label" inputmode="numeric" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();doCheckLabel()}" oninput="if(this.value.replace(/\D/g,'').length===13)doCheckLabel()" onchange="doCheckLabel()"></div>
       </div>
-      <p class="btns"><button class="sec" onclick="pick('labelFile')">Scan label with camera</button>
+      <p class="btns"><button class="sec" onclick="pick('labelFile')">Scan with camera</button>
         <input id="labelFile" class="hidden" type="file" accept="image/*" capture="environment" onchange="decodeLabel(this)"></p>
       <div id="labelMsg"></div>
       <div><small id="today"></small></div>
@@ -63,7 +71,7 @@
     <div class="card">
       <h2>Photos</h2>
       <div class="slots" id="slots"></div>
-      <p><button id="readBtn" onclick="readBook()" disabled>Read book</button> <small>Needs a label, the front cover and the title page.</small></p>
+      <p><button id="readBtn" onclick="readBook()" disabled>Read book</button> <small class="sh">Needs a label, the front cover and the title page.</small><small class="nb">Needs the barcode, the front cover and the back cover.</small></p>
       <div id="readMsg"></div>
       <div id="cropNote"></div>
     </div>
@@ -83,15 +91,17 @@
       <label>Subjects (comma separated)</label><input id="subjects" list="subjectList"><datalist id="subjectList"></datalist>
       <label>About the book (shown under the facts; edit freely, leave empty if unsure)</label><textarea id="about"></textarea>
       <div id="flagMsg"></div>
-      <h2 style="margin-top:12px">Condition and price</h2>
+      <h2 style="margin-top:12px"><span class="sh">Condition and price</span><span class="nb">Price</span></h2>
       <div class="row">
-        <div><label>Condition</label><select id="condition"></select></div>
-        <div><label>Jacket</label><select id="jacket"></select></div>
-        <div><label>Page condition</label><select id="pageCondition"></select></div>
+        <div class="sh"><label>Condition</label><select id="condition"></select></div>
+        <div class="sh"><label>Jacket</label><select id="jacket"></select></div>
+        <div class="sh"><label>Page condition</label><select id="pageCondition"></select></div>
+        <div class="nb"><label>Printed Australian price (RRP), if any</label><input id="rrp" inputmode="decimal" oninput="rrpPrice()"></div>
         <div><label>Price ($)</label><input id="price" inputmode="decimal"></div>
       </div>
-      <label>Markings</label><div class="checks" id="markings"></div>
-      <label>Condition remarks</label><input id="remarks">
+      <p class="nb"><small>With a printed Australian price, we sell at 15% off. Not sure of the price? Leave it empty and Karl will set it before the book goes on sale.</small></p>
+      <div class="sh"><label>Markings</label><div class="checks" id="markings"></div>
+      <label>Condition remarks</label><input id="remarks"></div>
       <p><button id="saveBtn" onclick="save()">Save book</button> <button class="sec" onclick="resetAll()">Clear</button></p>
       <div id="saveMsg"></div>
     </div>
@@ -111,6 +121,7 @@
 <script>
 window.API_URL='https://script.google.com/macros/s/AKfycbwhMx8i9ETTgKO49YAqCG5tA8MwqDZFSw7a-LnnmSinYiNEjv168T2H2DzYqRbmCI56/exec';
 var CFG=null, PIN=localStorage.kioskPin||'', photos={}, hiFront=null, frontCrop=null, photoIds=[], ai=null, labelOk=null, camSlot=null, stream=null;
+var MODE='';
 var SLOTS=[{k:'front',n:'Front cover',req:true},{k:'title',n:'Title / copyright page',req:true},{k:'back',n:'Back cover',req:false},{k:'contents',n:'Contents page',req:false}];
 
 function $(id){return document.getElementById(id)}
@@ -122,6 +133,19 @@ function run(fn,args,ok,fail){
     .then(function(r){return r.json()}).then(function(j){if(j.ok)ok(j.result);else fail(j.error)})
     .catch(function(e){fail('Connection problem: '+(e.message||e))});
 }
+var SLOTS_SH=SLOTS, SLOTS_NEW=[{k:'front',n:'Front cover',req:true},{k:'back',n:'Back cover',req:true},{k:'title',n:'Title / copyright page',req:false},{k:'contents',n:'Contents page',req:false}];
+/* Secondhand or New book. Photos and the scanned number are kept when switching; the number is checked again. */
+function setMode(m){
+  if(m===MODE)return;var ph=photos,hi=hiFront,lab=$('label').value;MODE=m;SLOTS=m?SLOTS_NEW:SLOTS_SH;
+  document.body.classList.toggle('new',!!m);$('mNew').classList.toggle('on',!!m);$('mSh').classList.toggle('on',!m);
+  $('labelName').textContent=m?'Barcode on the book (scan, or type the 13 digits)':'Label (scan, or type the 13 digits)';
+  fillLists();resetAll();photos=ph;hiFront=hi;drawSlots();if(lab){$('label').value=lab;doCheckLabel()}
+}
+function fillLists(){var n=MODE&&CFG.newBooks;
+  fill('binding',[''].concat(n?n.bindings:CFG.options.binding));
+  $('subjectList').innerHTML=(n?n.subjects:CFG.subjects).map(function(s){return '<option value="'+s+'">'}).join('');}
+/* Karl's rule: 15% off the Australian RRP, never under the lowest price. */
+function rrpPrice(){var v=Number($('rrp').value.replace(/[^0-9.]/g,'')),p=Math.round(v*85+1e-6)/100;$('price').value=p>=CFG.newBooks.minPrice?p.toFixed(2):''}
 function pick(id){$(id).value='';$(id).click()}
 
 function init(){
@@ -130,10 +154,9 @@ function init(){
     CFG=c;$('pinCard').classList.add('hidden');$('app').classList.remove('hidden');
     $('staff').innerHTML=c.staff.map(function(s){return '<option>'+s+'</option>'}).join('');
     if(localStorage.kioskStaff)$('staff').value=localStorage.kioskStaff;
-    fill('binding',[''].concat(c.options.binding));fill('condition',c.options.condition);fill('jacket',c.options.jacket);fill('pageCondition',c.options.pages);
+    if(c.newBooks)$('modeBar').classList.remove('hidden');fillLists();fill('condition',c.options.condition);fill('jacket',c.options.jacket);fill('pageCondition',c.options.pages);
     $('condition').value='Good';$('pageCondition').value='Good';
     $('markings').innerHTML=c.options.markings.map(function(m){return '<label><input type="checkbox" value="'+m+'">'+m+'</label>'}).join('');
-    $('subjectList').innerHTML=c.subjects.map(function(s){return '<option value="'+s+'">'}).join('');
     if(c.missing.length)msg('labelMsg','Setup not finished: '+c.missing.join(', ')+' missing in script settings.','err');
     $('today').textContent=c.todayCount+' books saved today';
     drawSlots();$('label').focus();
@@ -149,8 +172,9 @@ function doCheckLabel(){
   if(v&&v===lastLabel)return;lastLabel=v;labelOk=null;updateRead();
   if(!v)return;
   msg('labelMsg','Checking label...');
-  run('checkLabel',[PIN,v],function(r){
-    if(r.ok){labelOk=r.label;$('label').value=r.label;msg('labelMsg','Label '+r.label+' is free.','ok')}else msg('labelMsg',r.msg,'err');
+  var m=MODE;run('checkLabel',[PIN,v,m],function(r){
+    if(m!==MODE||v!==lastLabel)return;
+    if(r.ok){labelOk=r.label;$('label').value=r.label;msg('labelMsg',MODE?'No new listing for '+r.label+' yet. Take the photos.':'Label '+r.label+' is free.','ok')}else msg('labelMsg',r.msg,'err');
     updateRead();
   },function(e){lastLabel='';msg('labelMsg',e,'err')});
 }
@@ -231,13 +255,14 @@ function snap(){var v=$('video');if(!v.videoWidth)return;var c=document.createEl
   keepHi(camSlot,c.toDataURL('image/jpeg',0.95));shrink(c.toDataURL('image/jpeg',0.92),function(d){photos[camSlot]=d;closeCam();drawSlots();updateRead()})}
 function closeCam(){if(stream)stream.getTracks().forEach(function(t){t.stop()});stream=null;$('camModal').style.display='none'}
 
-function updateRead(){$('readBtn').disabled=!(labelOk&&photos.front&&photos.title)}
+function updateRead(){$('readBtn').disabled=!(labelOk&&SLOTS.every(function(s){return !s.req||photos[s.k]}))}
 
 // ---- read + save ----
 function readBook(){
   if(!labelOk)return;$('readBtn').disabled=true;msg('readMsg','Reading the book (about 10-20 seconds)...');
   var imgs=SLOTS.filter(function(s){return photos[s.k]}).map(function(s){return {kind:s.k,dataUrl:photos[s.k]}});
-  run('analyse',[PIN,labelOk,imgs],function(r){
+  var m=MODE,l=labelOk;run('analyse',[PIN,l,imgs,m],function(r){
+    if(m!==MODE||l!==labelOk)return;
     ai=r;photoIds=r.photos.map(function(p){return p.id});
     makeCrop(r.coverBox);
     if(r.fields&&r.fields.jacket)$('jacket').value=r.fields.jacket;
@@ -245,11 +270,12 @@ function readBook(){
     if(r.error){msg('readMsg',r.error+'<br>Photos are saved. Fill the details in by hand and Save.','err');$('readBtn').disabled=false;return}
     ['title','author','publisher','year','edition','binding','pages','fiction','subjects'].forEach(function(k){$(k).value=r.fields[k]||'';$(k).classList.remove('flag')});
     r.flags.forEach(function(f){if($(f))$(f).classList.add('flag')});
+    if(MODE){$('rrp').value=r.fields.rrp||'';if(r.fields.rrp)rrpPrice()}
     $('about').value=r.about;$('srcNote').textContent='(description source: '+r.source+')';
     var notes=[];if(r.flags.length)notes.push('Check highlighted fields: '+r.flags.join(', '));if(r.notes)notes.push(r.notes);
     if(r.collectible)notes.unshift('<b>Possible collectable ('+r.collectibleReason+'): describe condition precisely and check the price.</b>');
     msg('flagMsg',notes.join('<br>'),notes.length?'err':'');
-    msg('readMsg','Done. Check the details, set condition and price, then Save.','ok');$('readBtn').disabled=false;$('price').focus();
+    msg('readMsg',MODE?'Done. Check the details and the price, then Save.':'Done. Check the details, set condition and price, then Save.','ok');$('readBtn').disabled=false;$('price').focus();
   },function(e){msg('readMsg',e+'<br>You can still fill the details in by hand and Save.','err');$('readBtn').disabled=false});
 }
 /* Crop the high-res front to Claude's cover box (2% margin) for Shopify. No box = whole photo. */
@@ -266,20 +292,20 @@ function makeCrop(box){
   };img.src=hiFront;
 }
 function save(){
-  if(!labelOk){msg('saveMsg','Scan a free label first.','err');return}
+  if(!labelOk){msg('saveMsg',MODE?'Scan the barcode on the book first.':'Scan a free label first.','err');return}
   if(!photoIds.length){msg('saveMsg','Press Read book first (photos are saved during that step).','err');return}
   var marks=[].slice.call(document.querySelectorAll('#markings input:checked')).map(function(x){return x.value});
-  var rec={label:labelOk,staff:$('staff').value,title:$('title').value.trim(),author:$('author').value.trim(),publisher:$('publisher').value.trim(),
+  var rec={mode:MODE,rrp:MODE?$('rrp').value.replace(/[^0-9.]/g,''):'',label:labelOk,staff:$('staff').value,title:$('title').value.trim(),author:$('author').value.trim(),publisher:$('publisher').value.trim(),
     year:$('year').value.trim(),edition:$('edition').value.trim(),binding:$('binding').value,pages:$('pages').value.trim(),fiction:$('fiction').value,
     subjects:$('subjects').value,about:$('about').value.trim(),condition:$('condition').value,jacket:$('jacket').value,pageCondition:$('pageCondition').value,
     markings:marks,remarks:$('remarks').value.trim(),price:$('price').value.replace(/[^0-9.]/g,''),photoIds:photoIds,frontCrop:frontCrop,
     source:ai?ai.source:'manual',flags:ai?ai.flags:[]};
   $('saveBtn').disabled=true;msg('saveMsg','Saving...');
-  run('saveBook',[PIN,rec],function(r){$('today').textContent=r.todayCount+' books saved today';resetAll();msg('labelMsg','Saved '+rec.label+'. Next book.','ok');$('saveBtn').disabled=false},
+  run('saveBook',[PIN,rec],function(r){$('today').textContent=r.todayCount+' books saved today';resetAll();msg('labelMsg','Saved '+rec.label+'. '+(MODE?(rec.price?'It will be listed in about 10 minutes. Then put it away in the scanning app. ':'It is waiting for Karl to set the price. '):'')+'Next book.','ok');$('saveBtn').disabled=false},
     function(e){msg('saveMsg',e,'err');$('saveBtn').disabled=false});
 }
 function resetAll(){photos={};hiFront=null;frontCrop=null;$('cropNote').innerHTML='';photoIds=[];ai=null;labelOk=null;lastLabel='';
-  ['label','title','author','publisher','year','edition','pages','subjects','about','remarks','price'].forEach(function(k){$(k).value='';$(k).classList.remove('flag')});
+  ['label','title','author','publisher','year','edition','pages','subjects','about','remarks','price','rrp'].forEach(function(k){$(k).value='';$(k).classList.remove('flag')});
   ['condition','jacket','pageCondition'].forEach(function(k){$(k).classList.remove('flag')});
   $('binding').value='';$('fiction').value='';$('condition').value='Good';$('pageCondition').value='Good';$('jacket').selectedIndex=0;
   [].slice.call(document.querySelectorAll('#markings input')).forEach(function(x){x.checked=false});
