@@ -65,6 +65,7 @@
       <p class="btns"><button class="sec" onclick="pick('labelFile')">Scan with camera</button>
         <input id="labelFile" class="hidden" type="file" accept="image/*" capture="environment" onchange="decodeLabel(this)"></p>
       <div id="labelMsg"></div>
+      <div id="webMsg" class="nb"></div>
       <div><small id="today"></small></div>
     </div>
 
@@ -121,7 +122,7 @@
 <script>
 window.API_URL='https://script.google.com/macros/s/AKfycbwhMx8i9ETTgKO49YAqCG5tA8MwqDZFSw7a-LnnmSinYiNEjv168T2H2DzYqRbmCI56/exec';
 var CFG=null, PIN=localStorage.kioskPin||'', photos={}, hiFront=null, frontCrop=null, photoIds=[], ai=null, labelOk=null, camSlot=null, stream=null;
-var MODE='';
+var MODE='', web=null, webFilled=[];
 var SLOTS=[{k:'front',n:'Front cover',req:true},{k:'title',n:'Title / copyright page',req:true},{k:'back',n:'Back cover',req:false},{k:'contents',n:'Contents page',req:false}];
 
 function $(id){return document.getElementById(id)}
@@ -144,6 +145,28 @@ function setMode(m){
 function fillLists(){var n=MODE&&CFG.newBooks;
   fill('binding',[''].concat(n?n.bindings:CFG.options.binding));
   $('subjectList').innerHTML=(n?n.subjects:CFG.subjects).map(function(s){return '<option value="'+s+'">'}).join('');}
+/* Web search for a new book: runs while the photos are taken. The photos win; the web only fills what is still empty. */
+function esc(t){return String(t||'').replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
+function lookup(l){
+  if(!MODE||!CFG.newBooks.web)return;msg('webMsg','Searching the web for this book. You can take the photos now.');
+  run('lookupWeb',[PIN,l],function(r){if(l!==labelOk||!MODE)return;
+    if(!r.found){msg('webMsg','Nothing found on the web for this barcode. The photos will be used.');return}
+    web=r;mergeWeb();
+  },function(e){if(l===labelOk&&MODE)msg('webMsg','The web search did not work this time. Carry on with the photos.')});
+}
+function mergeWeb(){
+  if(!web)return;
+  ['title','author','publisher','year','binding','pages','fiction','subjects'].forEach(function(k){
+    if(!$(k).value&&web[k]){$(k).value=web[k];if($(k).value){$(k).classList.add('flag');if(webFilled.indexOf(k)<0)webFilled.push(k)}}});
+  var own=ai&&/^(catalogue|printed)/.test(ai.source||'');
+  if(web.description&&!own&&(!$('about').value||(ai&&$('about').value===ai.about))){$('about').value=web.description;$('srcNote').textContent='(description source: web search)';if(ai)ai.source='web search'}
+  var n=['<b>Found on the web:</b> '+esc(web.title)+(web.author?', '+esc(web.author):'')+'. Is this the book in your hand?'];
+  if(webFilled.length)n.push('Filled in from the web, please check: '+webFilled.join(', ')+'.');
+  if(web.rrp)n.push('Australian RRP online: $'+esc(web.rrp)+'. 15% off is $'+(Math.round(web.rrp*85+1e-6)/100).toFixed(2)+'.');
+  if(web.shopPrice)n.push('Price seen online: '+esc(web.shopPrice)+'.');
+  if(web.sources.length)n.push('Pages: '+web.sources.map(function(u){return '<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(u.split('/')[2])+'</a>'}).join(', '));
+  msg('webMsg',n.join('<br>'));
+}
 /* Karl's rule: 15% off the Australian RRP, never under the lowest price. */
 function rrpPrice(){var v=Number($('rrp').value.replace(/[^0-9.]/g,'')),p=Math.round(v*85+1e-6)/100;$('price').value=p>=CFG.newBooks.minPrice?p.toFixed(2):''}
 function pick(id){$(id).value='';$(id).click()}
@@ -169,12 +192,12 @@ function fill(id,list){$(id).innerHTML=list.map(function(o){return '<option>'+o+
 var lastLabel='';
 function doCheckLabel(){
   var v=$('label').value.replace(/\D/g,'');
-  if(v&&v===lastLabel)return;lastLabel=v;labelOk=null;updateRead();
+  if(v&&v===lastLabel)return;lastLabel=v;labelOk=null;web=null;webFilled=[];msg('webMsg','');updateRead();
   if(!v)return;
   msg('labelMsg','Checking label...');
   var m=MODE;run('checkLabel',[PIN,v,m],function(r){
     if(m!==MODE||v!==lastLabel)return;
-    if(r.ok){labelOk=r.label;$('label').value=r.label;msg('labelMsg',MODE?'No new listing for '+r.label+' yet. Take the photos.':'Label '+r.label+' is free.','ok')}else msg('labelMsg',r.msg,'err');
+    if(r.ok){labelOk=r.label;$('label').value=r.label;msg('labelMsg',MODE?'No new listing for '+r.label+' yet. Take the photos.':'Label '+r.label+' is free.','ok');lookup(r.label)}else msg('labelMsg',r.msg,'err');
     updateRead();
   },function(e){lastLabel='';msg('labelMsg',e,'err')});
 }
@@ -267,11 +290,11 @@ function readBook(){
     makeCrop(r.coverBox);
     if(r.fields&&r.fields.jacket)$('jacket').value=r.fields.jacket;
     ['condition','jacket','pageCondition'].forEach(function(k){$(k).classList.toggle('flag',!!r.collectible)});
-    if(r.error){msg('readMsg',r.error+'<br>Photos are saved. Fill the details in by hand and Save.','err');$('readBtn').disabled=false;return}
+    if(r.error){mergeWeb();msg('readMsg',r.error+'<br>Photos are saved. Fill the details in by hand and Save.','err');$('readBtn').disabled=false;return}
     ['title','author','publisher','year','edition','binding','pages','fiction','subjects'].forEach(function(k){$(k).value=r.fields[k]||'';$(k).classList.remove('flag')});
     r.flags.forEach(function(f){if($(f))$(f).classList.add('flag')});
     if(MODE){$('rrp').value=r.fields.rrp||'';if(r.fields.rrp)rrpPrice()}
-    $('about').value=r.about;$('srcNote').textContent='(description source: '+r.source+')';
+    $('about').value=r.about;$('srcNote').textContent='(description source: '+r.source+')';webFilled=[];mergeWeb();
     var notes=[];if(r.flags.length)notes.push('Check highlighted fields: '+r.flags.join(', '));if(r.notes)notes.push(r.notes);
     if(r.collectible)notes.unshift('<b>Possible collectable ('+r.collectibleReason+'): describe condition precisely and check the price.</b>');
     msg('flagMsg',notes.join('<br>'),notes.length?'err':'');
@@ -299,17 +322,17 @@ function save(){
     year:$('year').value.trim(),edition:$('edition').value.trim(),binding:$('binding').value,pages:$('pages').value.trim(),fiction:$('fiction').value,
     subjects:$('subjects').value,about:$('about').value.trim(),condition:$('condition').value,jacket:$('jacket').value,pageCondition:$('pageCondition').value,
     markings:marks,remarks:$('remarks').value.trim(),price:$('price').value.replace(/[^0-9.]/g,''),photoIds:photoIds,frontCrop:frontCrop,
-    source:ai?ai.source:'manual',flags:ai?ai.flags:[]};
+    source:ai?ai.source:'manual',flags:(ai?ai.flags:[]).concat(webFilled.length?['from the web: '+webFilled.join(', ')]:[])};
   $('saveBtn').disabled=true;msg('saveMsg','Saving...');
   run('saveBook',[PIN,rec],function(r){$('today').textContent=r.todayCount+' books saved today';resetAll();msg('labelMsg','Saved '+rec.label+'. '+(MODE?(rec.price?'It will be listed in about 10 minutes. Then put it away in the scanning app. ':'It is waiting for Karl to set the price. '):'')+'Next book.','ok');$('saveBtn').disabled=false},
     function(e){msg('saveMsg',e,'err');$('saveBtn').disabled=false});
 }
-function resetAll(){photos={};hiFront=null;frontCrop=null;$('cropNote').innerHTML='';photoIds=[];ai=null;labelOk=null;lastLabel='';
+function resetAll(){photos={};hiFront=null;frontCrop=null;$('cropNote').innerHTML='';photoIds=[];ai=null;web=null;webFilled=[];labelOk=null;lastLabel='';
   ['label','title','author','publisher','year','edition','pages','subjects','about','remarks','price','rrp'].forEach(function(k){$(k).value='';$(k).classList.remove('flag')});
   ['condition','jacket','pageCondition'].forEach(function(k){$(k).classList.remove('flag')});
   $('binding').value='';$('fiction').value='';$('condition').value='Good';$('pageCondition').value='Good';$('jacket').selectedIndex=0;
   [].slice.call(document.querySelectorAll('#markings input')).forEach(function(x){x.checked=false});
-  ['readMsg','flagMsg','saveMsg','labelMsg'].forEach(function(i){msg(i,'')});$('srcNote').textContent='';drawSlots();updateRead();$('label').focus()}
+  ['readMsg','flagMsg','saveMsg','labelMsg','webMsg'].forEach(function(i){msg(i,'')});$('srcNote').textContent='';drawSlots();updateRead();$('label').focus()}
 init();
 </script>
 </body>
