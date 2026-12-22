@@ -97,10 +97,10 @@
         <div class="sh"><label>Condition</label><select id="condition"></select></div>
         <div class="sh"><label>Jacket</label><select id="jacket"></select></div>
         <div class="sh"><label>Page condition</label><select id="pageCondition"></select></div>
-        <div class="nb"><label>Printed Australian price (RRP), if any</label><input id="rrp" inputmode="decimal" oninput="rrpPrice()"></div>
-        <div><label>Price ($)</label><input id="price" inputmode="decimal"></div>
+        <div class="nb"><label>RRP ($), if known</label><input id="rrp" inputmode="decimal" oninput="rrpHint()"></div>
+        <div><label><span class="sh">Price ($)</span><span class="nb">Our sell price ($)</span></label><input id="price" inputmode="decimal"></div>
       </div>
-      <p class="nb"><small>With a printed Australian price, we sell at 15% off. Not sure of the price? Leave it empty and Karl will set it before the book goes on sale.</small></p>
+      <p class="nb"><button type="button" class="sec hidden" id="rrpUse" onclick="useRrp()"></button> <small>Not sure of the sell price? Leave it empty and Karl will set it before the book goes on sale.</small></p>
       <div class="sh"><label>Markings</label><div class="checks" id="markings"></div>
       <label>Condition remarks</label><input id="remarks"></div>
       <p><button id="saveBtn" onclick="save()">Save book</button> <button class="sec" onclick="resetAll()">Clear</button></p>
@@ -167,8 +167,10 @@ function mergeWeb(){
   if(web.sources.length)n.push('Pages: '+web.sources.map(function(u){return '<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(u.split('/')[2])+'</a>'}).join(', '));
   msg('webMsg',n.join('<br>'));
 }
-/* Karl's rule: 15% off the Australian RRP, never under the lowest price. */
-function rrpPrice(){var v=Number($('rrp').value.replace(/[^0-9.]/g,'')),p=Math.round(v*85+1e-6)/100;$('price').value=p>=CFG.newBooks.minPrice?p.toFixed(2):''}
+/* RRP and sell price are separate (Karl 22 Dec 2026). 15% off is only offered as a button, never filled in by itself. */
+function rrpOff(){var v=Number($('rrp').value.replace(/[^0-9.]/g,''));return Math.round(v*85+1e-6)/100}
+function rrpHint(){var p=rrpOff(),ok=MODE&&p>=CFG.newBooks.minPrice;$('rrpUse').classList.toggle('hidden',!ok);$('rrpUse').textContent=ok?'Use 15% off RRP: $'+p.toFixed(2):''}
+function useRrp(){$('price').value=rrpOff().toFixed(2)}
 function pick(id){$(id).value='';$(id).click()}
 
 function init(){
@@ -293,7 +295,7 @@ function readBook(){
     if(r.error){mergeWeb();msg('readMsg',r.error+'<br>Photos are saved. Fill the details in by hand and Save.','err');$('readBtn').disabled=false;return}
     ['title','author','publisher','year','edition','binding','pages','fiction','subjects'].forEach(function(k){$(k).value=r.fields[k]||'';$(k).classList.remove('flag')});
     r.flags.forEach(function(f){if($(f))$(f).classList.add('flag')});
-    if(MODE){$('rrp').value=r.fields.rrp||'';if(r.fields.rrp)rrpPrice()}
+    if(MODE){if(r.fields.rrp)$('rrp').value=r.fields.rrp;rrpHint()}
     $('about').value=r.about;$('srcNote').textContent='(description source: '+r.source+')';webFilled=[];mergeWeb();
     var notes=[];if(r.flags.length)notes.push('Check highlighted fields: '+r.flags.join(', '));if(r.notes)notes.push(r.notes);
     if(r.collectible)notes.unshift('<b>Possible collectable ('+r.collectibleReason+'): describe condition precisely and check the price.</b>');
@@ -332,7 +334,7 @@ function resetAll(){photos={};hiFront=null;frontCrop=null;$('cropNote').innerHTM
   ['condition','jacket','pageCondition'].forEach(function(k){$(k).classList.remove('flag')});
   $('binding').value='';$('fiction').value='';$('condition').value='Good';$('pageCondition').value='Good';$('jacket').selectedIndex=0;
   [].slice.call(document.querySelectorAll('#markings input')).forEach(function(x){x.checked=false});
-  ['readMsg','flagMsg','saveMsg','labelMsg','webMsg'].forEach(function(i){msg(i,'')});$('srcNote').textContent='';drawSlots();updateRead();$('label').focus()}
+  ['readMsg','flagMsg','saveMsg','labelMsg','webMsg'].forEach(function(i){msg(i,'')});$('srcNote').textContent='';rrpHint();drawSlots();updateRead();$('label').focus()}
 init();
 </script>
 </body>
