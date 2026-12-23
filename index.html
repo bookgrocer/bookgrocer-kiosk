@@ -72,6 +72,7 @@
     <div class="card">
       <h2>Photos</h2>
       <div class="slots" id="slots"></div>
+      <p><button type="button" class="sec" onclick="addExtra()">+ Add another photo</button> <small>Extra photos go on the website, for dearer books: spine, signature, plates, damage. Add them before pressing Read book.</small></p>
       <p><button id="readBtn" onclick="readBook()" disabled>Read book</button> <small class="sh">Needs a label, the front cover and the title page.</small><small class="nb">Needs the barcode, the front cover and the back cover.</small></p>
       <div id="readMsg"></div>
       <div id="cropNote"></div>
@@ -242,6 +243,8 @@ function zxMulti(img){
 }
 
 // ---- photos ----
+function addExtra(){var n=SLOTS.filter(function(s){return /^extra/.test(s.k)}).length;if(n>=6){msg('readMsg','Six extra photos is the most.','err');return}
+  SLOTS=SLOTS.concat([{k:'extra'+(n+1),n:'Extra photo '+(n+1)+' (website)',req:false}]);drawSlots()}
 function drawSlots(){
   $('slots').innerHTML=SLOTS.map(function(s){
     var p=photos[s.k];
@@ -335,7 +338,7 @@ function save(){
   run('saveBook',[PIN,rec],function(r){$('today').textContent=r.todayCount+' books saved today';resetAll();msg('labelMsg','Saved '+rec.label+'. '+(MODE?(rec.price?'It will be listed in about 10 minutes. Then put it away in the scanning app. ':'It is waiting for Karl to set the price. '):'')+'Next book.','ok');$('saveBtn').disabled=false},
     function(e){msg('saveMsg',e,'err');$('saveBtn').disabled=false});
 }
-function resetAll(){photos={};hiFront=null;frontCrop=null;$('cropNote').innerHTML='';photoIds=[];ai=null;web=null;webFilled=[];labelOk=null;lastLabel='';
+function resetAll(){SLOTS=MODE?SLOTS_NEW:SLOTS_SH;photos={};hiFront=null;frontCrop=null;$('cropNote').innerHTML='';photoIds=[];ai=null;web=null;webFilled=[];labelOk=null;lastLabel='';
   ['label','title','author','publisher','year','edition','pages','subjects','about','remarks','aiNote','price','rrp'].forEach(function(k){$(k).value='';$(k).classList.remove('flag')});
   ['condition','jacket','pageCondition'].forEach(function(k){$(k).classList.remove('flag')});
   $('binding').value='';$('fiction').value='';$('condition').value='';$('pageCondition').value='';$('signedTick').checked=false;$('deepTick').checked=false;$('jacket').selectedIndex=0;
