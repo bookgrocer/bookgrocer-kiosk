@@ -179,8 +179,8 @@ function init(){
     CFG=c;$('pinCard').classList.add('hidden');$('app').classList.remove('hidden');
     $('staff').innerHTML=c.staff.map(function(s){return '<option>'+s+'</option>'}).join('');
     if(localStorage.kioskStaff)$('staff').value=localStorage.kioskStaff;
-    if(c.newBooks)$('modeBar').classList.remove('hidden');fillLists();fill('condition',c.options.condition);fill('jacket',c.options.jacket);fill('pageCondition',c.options.pages);
-    $('condition').value='Good';$('pageCondition').value='Good';
+    if(c.newBooks)$('modeBar').classList.remove('hidden');fillLists();fill('condition',[''].concat(c.options.condition));fill('jacket',c.options.jacket);fill('pageCondition',c.options.pages);
+    $('condition').value='';$('pageCondition').value='Good';
     $('markings').innerHTML=c.options.markings.map(function(m){return '<label><input type="checkbox" value="'+m+'">'+m+'</label>'}).join('');
     if(c.missing.length)msg('labelMsg','Setup not finished: '+c.missing.join(', ')+' missing in script settings.','err');
     $('today').textContent=c.todayCount+' books saved today';
@@ -291,6 +291,7 @@ function readBook(){
     ai=r;photoIds=r.photos.map(function(p){return p.id});
     makeCrop(r.coverBox);
     if(r.fields&&r.fields.jacket)$('jacket').value=r.fields.jacket;
+    if(!MODE)$('condition').value=(r.fields&&r.fields.condition)||''; // Karl 23 Dec: start at the AI's closest grade
     ['condition','jacket','pageCondition'].forEach(function(k){$(k).classList.toggle('flag',!!r.collectible)});
     if(r.error){mergeWeb();msg('readMsg',r.error+'<br>Photos are saved. Fill the details in by hand and Save.','err');$('readBtn').disabled=false;return}
     ['title','author','publisher','year','edition','binding','pages','fiction','subjects'].forEach(function(k){$(k).value=r.fields[k]||'';$(k).classList.remove('flag')});
@@ -319,6 +320,7 @@ function makeCrop(box){
 function save(){
   if(!labelOk){msg('saveMsg',MODE?'Scan the barcode on the book first.':'Scan a free label first.','err');return}
   if(!photoIds.length){msg('saveMsg','Press Read book first (photos are saved during that step).','err');return}
+  if(!MODE&&!$('condition').value){msg('saveMsg','Choose the condition first (Karl 23 Dec: no default).','err');$('condition').focus();return}
   var marks=[].slice.call(document.querySelectorAll('#markings input:checked')).map(function(x){return x.value});
   var rec={mode:MODE,rrp:MODE?$('rrp').value.replace(/[^0-9.]/g,''):'',label:labelOk,staff:$('staff').value,title:$('title').value.trim(),author:$('author').value.trim(),publisher:$('publisher').value.trim(),
     year:$('year').value.trim(),edition:$('edition').value.trim(),binding:$('binding').value,pages:$('pages').value.trim(),fiction:$('fiction').value,
@@ -332,7 +334,7 @@ function save(){
 function resetAll(){photos={};hiFront=null;frontCrop=null;$('cropNote').innerHTML='';photoIds=[];ai=null;web=null;webFilled=[];labelOk=null;lastLabel='';
   ['label','title','author','publisher','year','edition','pages','subjects','about','remarks','price','rrp'].forEach(function(k){$(k).value='';$(k).classList.remove('flag')});
   ['condition','jacket','pageCondition'].forEach(function(k){$(k).classList.remove('flag')});
-  $('binding').value='';$('fiction').value='';$('condition').value='Good';$('pageCondition').value='Good';$('jacket').selectedIndex=0;
+  $('binding').value='';$('fiction').value='';$('condition').value='';$('pageCondition').value='Good';$('jacket').selectedIndex=0;
   [].slice.call(document.querySelectorAll('#markings input')).forEach(function(x){x.checked=false});
   ['readMsg','flagMsg','saveMsg','labelMsg','webMsg'].forEach(function(i){msg(i,'')});$('srcNote').textContent='';rrpHint();drawSlots();updateRead();$('label').focus()}
 init();
